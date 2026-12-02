@@ -1,0 +1,98 @@
+name: Build Transmutatio APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['index.html', '.github/workflows/build.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Prepare Android project
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p .
+          cat > settings.gradle <<'TRANSMUTATIO_EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = 'Transmutatio'
+          include ':app'
+          TRANSMUTATIO_EOF
+          mkdir -p app
+          cat > app/build.gradle <<'TRANSMUTATIO_EOF'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+           namespace 'com.transmutatio.game'
+           compileSdk 35
+           defaultConfig { applicationId 'com.transmutatio.game'; minSdk 26; targetSdk 35; versionCode 5; versionName '0.5.0' }
+          }
+          TRANSMUTATIO_EOF
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'TRANSMUTATIO_EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+          <uses-permission android:name="android.permission.VIBRATE" />
+          <application android:label="Transmutatio" android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="true" android:usesCleartextTraffic="false">
+          <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+          </application></manifest>
+          TRANSMUTATIO_EOF
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/icon.xml <<'TRANSMUTATIO_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+          <path android:fillColor="#0B1420" android:pathData="M0,0H108V108H0Z"/>
+          <group android:pivotX="54" android:pivotY="54"><path android:strokeColor="#6DE1DC" android:strokeWidth="2.5" android:pathData="M15,54 A39,15 0,1 0,93 54 A39,15 0,1 0,15 54"/></group>
+          <group android:pivotX="54" android:pivotY="54" android:rotation="60"><path android:strokeColor="#6DE1DC" android:strokeWidth="2.5" android:pathData="M15,54 A39,15 0,1 0,93 54 A39,15 0,1 0,15 54"/></group>
+          <group android:pivotX="54" android:pivotY="54" android:rotation="120"><path android:strokeColor="#6DE1DC" android:strokeWidth="2.5" android:pathData="M15,54 A39,15 0,1 0,93 54 A39,15 0,1 0,15 54"/></group>
+          <path android:fillColor="#A9FFF0" android:pathData="M47,54 A7,7 0,1 0,61 54 A7,7 0,1 0,47 54"/>
+          </vector>
+          TRANSMUTATIO_EOF
+          mkdir -p app/src/main/java/com/transmutatio/game
+          cat > app/src/main/java/com/transmutatio/game/MainActivity.java <<'TRANSMUTATIO_EOF'
+          package com.transmutatio.game;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.os.Vibrator;
+          import android.os.VibrationEffect;
+          import android.content.Context;
+          import android.view.View;
+          import android.webkit.*;
+          public class MainActivity extends Activity {
+           private WebView web;
+           @Override public void onCreate(Bundle b) {
+            super.onCreate(b); immersive();
+            web = new WebView(this); web.setBackgroundColor(0xff080e18);
+            WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
+            web.setWebViewClient(new WebViewClient(){ @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r){return true;} });
+            web.addJavascriptInterface(new Haptics(), "AndroidHaptics"); setContentView(web); web.loadUrl("file:///android_asset/index.html");
+           }
+           private void immersive(){getWindow().getDecorView().setSystemUiVisibility(5894);}
+           @Override public void onWindowFocusChanged(boolean f){super.onWindowFocusChanged(f);if(f)immersive();}
+           public class Haptics {
+            @JavascriptInterface public void tick(){Vibrator v=(Vibrator)getSystemService(Context.VIBRATOR_SERVICE);if(v!=null&&v.hasVibrator())v.vibrate(VibrationEffect.createOneShot(9,VibrationEffect.DEFAULT_AMPLITUDE));}
+            @JavascriptInterface public void success(){Vibrator v=(Vibrator)getSystemService(Context.VIBRATOR_SERVICE);if(v!=null&&v.hasVibrator())v.vibrate(VibrationEffect.createWaveform(new long[]{0,90,45,140},-1));}
+           }
+          }
+          TRANSMUTATIO_EOF
+          mkdir -p app/src/main/assets
+          cp index.html app/src/main/assets/index.html
+      - name: Build APK
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk Transmutatio-v0.5.0.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Transmutatio-APK
+          path: Transmutatio-v0.5.0.apk
+          if-no-files-found: error
